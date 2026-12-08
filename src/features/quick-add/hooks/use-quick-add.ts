@@ -4,6 +4,7 @@ import { createTransaction, getTransactionsByWorkspaceId } from "@/lib/db/reposi
 import { getCategoriesByWorkspaceId } from "@/lib/db/repositories/categories.repo";
 import { notifyBudgetThreshold } from "@/features/transactions/hooks/use-transactions";
 import { emitDataChanged } from "@/shared/lib/data-events";
+import { trackEvent } from "@/shared/lib/analytics";
 import { parseQuickAdd, type ParsedQuickAdd } from "../lib/parser";
 import type { Category, Transaction } from "@/types";
 
@@ -32,6 +33,7 @@ export function useQuickAdd(workspaceId: string, open: boolean): UseQuickAddRetu
   // Lazy-load history on first open; reset the input each time it opens.
   useEffect(() => {
     if (!open) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- pre-existing reset when the palette opens, unchanged here
     setInput("");
     setOverrideCategory(null);
     if (hasLoaded) return;
@@ -80,6 +82,15 @@ export function useQuickAdd(workspaceId: string, open: boolean): UseQuickAddRetu
         updatedAt: now,
       };
       await createTransaction(tx);
+      // Quick Add saves on Enter, so there's no button to tag as a Feature.
+      trackEvent("quick_add_transaction_created", {
+        type: tx.type,
+        amount: tx.amount,
+        categoryId: tx.categoryId,
+        categoryGuessed: parsed.categoryGuessed,
+        categoryOverridden: overrideCategory !== null,
+        date: tx.date,
+      });
       await notifyBudgetThreshold(workspaceId, tx, transactions, categories);
       // Keep local history fresh so the next entry's inference sees this one.
       setTransactions((prev) => [tx, ...prev]);

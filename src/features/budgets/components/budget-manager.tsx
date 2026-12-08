@@ -7,6 +7,7 @@ import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatCurrency } from "@/lib/format";
 import { useAuthContext } from "@/features/auth/hooks/auth-context";
+import { trackEvent } from "@/shared/lib/analytics";
 import { useBudgets } from "../hooks/use-budgets";
 import type { Category } from "@/types";
 
@@ -35,6 +36,11 @@ function BudgetRowForm({ category, currentLimit, currency, locale, onSave, onCle
     setIsSaving(true);
     try {
       await onSave(category.id, parsed);
+      trackEvent("budget_set", {
+        categoryId: category.id,
+        monthlyLimit: parsed,
+        isUpdate: currentLimit !== null,
+      });
       toast.success(`Budget set for ${category.name}`);
     } catch {
       toast.error("Failed to save budget");

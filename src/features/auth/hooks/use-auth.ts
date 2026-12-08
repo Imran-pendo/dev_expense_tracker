@@ -4,6 +4,7 @@ import { getDB } from "@/lib/db/client";
 import { createUser, getUserByUsername } from "@/lib/db/repositories/users.repo";
 import { getWorkspacesByUserId } from "@/lib/db/repositories/workspaces.repo";
 import { clearSession, getSession, saveSession } from "@/lib/session";
+import { trackEvent } from "@/shared/lib/analytics";
 import type { Session, User, Workspace } from "@/types";
 
 interface AuthState {
@@ -56,6 +57,7 @@ export function useAuth(): AuthState & AuthActions {
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- pre-existing data load on mount, unchanged here
     loadSession();
   }, [loadSession]);
 
@@ -85,6 +87,8 @@ export function useAuth(): AuthState & AuthActions {
     setUser(newUser);
     const session: Session = { userId: newUser.id, workspaceId: "" };
     saveSession(session);
+    // Only reached once the new user is saved, unlike the Create account click.
+    trackEvent("account_created", { userId: newUser.id, createdAt: newUser.createdAt });
   }, []);
 
   const signIn = useCallback(async (username: string, password: string) => {

@@ -5,6 +5,7 @@ import {
   deleteAttachment,
   getAttachmentsByTransactionId,
 } from "@/lib/db/repositories/attachments.repo";
+import { trackEvent } from "@/shared/lib/analytics";
 import type { Attachment } from "@/types";
 
 export const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB per file
@@ -31,15 +32,20 @@ export interface UseAttachmentsReturn {
   reload: () => Promise<void>;
 }
 
-function validateFile(file: File, currentCount: number): string | null {
+interface FileValidationError {
+  reason: "count" | "type" | "size";
+  message: string;
+}
+
+function validateFile(file: File, currentCount: number): FileValidationError | null {
   if (currentCount >= MAX_FILES_PER_TRANSACTION) {
-    return `Maximum ${MAX_FILES_PER_TRANSACTION} attachments per transaction`;
+    return { reason: "count", message: `Maximum ${MAX_FILES_PER_TRANSACTION} attachments per transaction` };
   }
   if (!file.type.startsWith("image/") && file.type !== "application/pdf") {
-    return `${file.name}: only images and PDFs are supported`;
+    return { reason: "type", message: `${file.name}: only images and PDFs are supported` };
   }
   if (file.size > MAX_FILE_SIZE) {
-    return `${file.name}: file is larger than 5 MB`;
+    return { reason: "size", message: `${file.name}: file is larger than 5 MB` };
   }
   return null;
 }
@@ -57,6 +63,7 @@ export function useAttachments(workspaceId: string, transactionId: string | null
   }, [transactionId]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- pre-existing data load on mount, unchanged here
     reload();
   }, [reload]);
 
@@ -65,13 +72,17 @@ export function useAttachments(workspaceId: string, transactionId: string | null
   const addFiles = useCallback(
     async (files: FileList | File[]) => {
       let count = totalCount;
+      const accepted: File[] = [];
+      const rejected = { count: 0, type: 0, size: 0 };
       for (const file of Array.from(files)) {
         const error = validateFile(file, count);
         if (error) {
-          toast.error(error);
+          rejected[error.reason]++;
+          toast.error(error.message);
           continue;
         }
         count++;
+        accepted.push(file);
         if (transactionId) {
           await createAttachment({
             id: crypto.randomUUID(),
@@ -88,6 +99,21 @@ export function useAttachments(workspaceId: string, transactionId: string | null
         }
       }
       if (transactionId) await reload();
+
+      // One event per batch of selected files, after all of them are saved or staged.
+      const rejectedCount = rejected.count + rejected.type + rejected.size;
+      if (accepted.length > 0 || rejectedCount > 0) {
+        trackEvent("receipt_attached", {
+          mimeType: [...new Set(accepted.map((file) => file.type))].join(","),
+          size: accepted.reduce((sum, file) => sum + file.size, 0),
+          acceptedCount: accepted.length,
+          rejectedCount,
+          rejectedLimitCount: rejected.count,
+          rejectedTypeCount: rejected.type,
+          rejectedSizeCount: rejected.size,
+          isStaged: !transactionId,
+        });
+      }
     },
     [workspaceId, transactionId, totalCount, reload]
   );

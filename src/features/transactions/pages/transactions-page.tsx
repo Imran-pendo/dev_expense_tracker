@@ -12,6 +12,7 @@ import { TransactionFiltersBar, type TransactionFilters } from "../components/tr
 import { DeleteTransactionDialog } from "../components/delete-transaction-dialog";
 import { useAttachments } from "../hooks/use-attachments";
 import { getAttachmentCounts } from "@/lib/db/repositories/attachments.repo";
+import { trackEvent } from "@/shared/lib/analytics";
 import type { TransactionWithCategory } from "../hooks/use-transactions";
 import type { TransactionFormValues } from "../schemas/transaction.schema";
 import type { Transaction } from "@/types";
@@ -43,6 +44,7 @@ export function TransactionsPage() {
   }, [transactionIdsKey]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- pre-existing data load on mount, unchanged here
     refreshAttachmentCounts();
   }, [refreshAttachmentCounts]);
   const [filters, setFilters] = useState<TransactionFilters>({
@@ -71,7 +73,17 @@ export function TransactionsPage() {
   async function handleAdd(values: TransactionFormValues) {
     try {
       const created = await addTransaction({ ...values, workspaceId: workspace!.id, notes: values.notes ?? "" });
+      const attachmentCount = addAttachments.stagedFiles.length;
       await addAttachments.flushStaged(created.id);
+      // Fires only after the transaction and its staged receipts are saved.
+      trackEvent("transaction_created", {
+        type: created.type,
+        amount: created.amount,
+        categoryId: created.categoryId,
+        isRecurring: created.isRecurring,
+        attachmentCount,
+        currency,
+      });
       setShowForm(false);
       toast.success("Transaction added");
     } catch {

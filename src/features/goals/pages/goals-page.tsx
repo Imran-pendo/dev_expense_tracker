@@ -6,6 +6,7 @@ import { BpBox } from "@/shared/components/bp-box";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuthContext } from "@/features/auth/hooks/auth-context";
+import { trackEvent } from "@/shared/lib/analytics";
 import { useGoals } from "../hooks/use-goals";
 import { GoalCard } from "../components/goal-card";
 import { GoalFormDialog } from "../components/goal-form";
@@ -34,6 +35,11 @@ export function GoalsPage() {
         targetAmount: values.targetAmount,
         deadline: values.deadline || undefined,
         color: values.color,
+      });
+      trackEvent("goal_created", {
+        targetAmount: values.targetAmount,
+        hasDeadline: Boolean(values.deadline),
+        currency,
       });
       setShowForm(false);
       toast.success("Goal created");
@@ -66,6 +72,18 @@ export function GoalsPage() {
         amount: values.amount,
         date: values.date,
         note: values.note || undefined,
+      });
+      // contributingGoal is the snapshot from before this contribution was saved.
+      const savedBefore = contributingGoal.contributions.reduce((sum, c) => sum + c.amount, 0);
+      const savedAfter = savedBefore + values.amount;
+      const { targetAmount } = contributingGoal;
+      trackEvent("goal_contribution_added", {
+        goalId: contributingGoal.id,
+        amount: values.amount,
+        targetAmount,
+        progressRatio: targetAmount > 0 ? Math.round((savedAfter / targetAmount) * 100) / 100 : 0,
+        goalCompleted: savedBefore < targetAmount && savedAfter >= targetAmount,
+        contributionCount: contributingGoal.contributions.length + 1,
       });
       setContributingGoal(null);
       toast.success("Contribution added");
